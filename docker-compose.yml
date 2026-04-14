@@ -1,0 +1,147 @@
+version: '3.8'
+
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: finance-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:rootpassword}
+      MYSQL_DATABASE: ${DB_NAME:finance_db}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - finance-network
+
+  # Zookeeper for Kafka
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    container_name: finance-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - finance-network
+
+  # Kafka
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: finance-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - finance-network
+
+  # Eureka Server
+  eureka-server:
+    build: ./eureka-server
+    container_name: finance-eureka
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - mysql
+    networks:
+      - finance-network
+
+  # User Service
+  user-service:
+    build: ./user-service
+    container_name: finance-user-service
+    ports:
+      - "8085:8085"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: user_db
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:rootpassword}
+      JWT_SECRET: ${JWT_SECRET:MySuperSecretKeyForJWTTokenGeneration1234567890}
+      JWT_EXPIRATION: 86400000
+      EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - mysql
+      - eureka-server
+    networks:
+      - finance-network
+
+  # Expense Service
+  expense-service:
+    build: ./expense-service
+    container_name: finance-expense-service
+    ports:
+      - "8082:8082"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: expense_db
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:rootpassword}
+      JWT_SECRET: ${JWT_SECRET:MySuperSecretKeyForJWTTokenGeneration1234567890}
+      JWT_EXPIRATION: 86400000
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - mysql
+      - kafka
+      - eureka-server
+    networks:
+      - finance-network
+
+  # Analytics Service
+  analytics-service:
+    build: ./analytics-service
+    container_name: finance-analytics-service
+    ports:
+      - "8083:8083"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: analytics_db
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:rootpassword}
+      JWT_SECRET: ${JWT_SECRET:MySuperSecretKeyForJWTTokenGeneration1234567890}
+      JWT_EXPIRATION: 86400000
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - mysql
+      - kafka
+      - eureka-server
+    networks:
+      - finance-network
+
+  # API Gateway
+  api-gateway:
+    build: ./api-gateway
+    container_name: finance-api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - eureka-server
+      - user-service
+      - expense-service
+      - analytics-service
+    networks:
+      - finance-network
+
+volumes:
+  mysql_data:
+
+networks:
+  finance-network:
+    driver: bridge
